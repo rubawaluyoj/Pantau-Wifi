@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+        <TextView android:id="@+id/status"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="22sp" android:textStyle="bold" />
+        <TextView android:id="@+id/info"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:textSize="16sp" android:lineSpacingExtra="4dp" />
+        <TextView
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="16dp" android:text="Grafik sinyal (-100 sampai -30 dBm)" />
+        <com.contoh.pantauwifi.SignalGraph android:id="@+id/graph"
+            android:layout_width="match_parent" android:layout_height="180dp" />
+        <Button android:id="@+id/ping"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="16dp" android:text="Tes Ping (8.8.8.8)" />
+        <TextView android:id="@+id/pingResult"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:typeface="monospace" android:textIsSelectable="true" />
+    </LinearLayout>
+</ScrollView>
