@@ -14,6 +14,10 @@
         <TextView android:id="@+id/info"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="12dp" android:textSize="16sp" android:lineSpacingExtra="4dp" />
+        <Switch android:id="@+id/speedSwitch"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="16dp" android:textSize="16sp"
+            android:text="Kecepatan di status bar" />
         <TextView
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="16dp" android:text="Grafik sinyal (-100 sampai -30 dBm)" />
