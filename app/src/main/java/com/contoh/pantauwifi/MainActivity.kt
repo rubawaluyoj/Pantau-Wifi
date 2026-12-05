@@ -56,6 +56,9 @@ class MainActivity : Activity() {
             }
         }
         findViewById<Button>(R.id.ping).setOnClickListener { ping(it as Button) }
+        findViewById<Button>(R.id.scan).setOnClickListener {
+            startActivity(Intent(this, DeviceScanActivity::class.java))
+        }
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
