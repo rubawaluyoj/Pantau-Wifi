@@ -10,6 +10,8 @@ import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.content.Intent
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.ListView
@@ -36,6 +38,10 @@ class DeviceScanActivity : Activity() {
     private lateinit var adapter: ArrayAdapter<String>
     private var pool: ExecutorService? = null
 
+    private lateinit var store: DeviceStore
+    private data class Row(val key: String, val ip: String, val name: String, val mac: String, val vendor: String)
+    private val rows = mutableListOf<Row>()
+
     private val mdnsTypes = listOf(
         "_device-info._tcp.", "_airplay._tcp.", "_googlecast._tcp.",
         "_raop._tcp.", "_http._tcp.", "_ipp._tcp.", "_workstation._tcp."
@@ -44,8 +50,20 @@ class DeviceScanActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_scan)
+        store = DeviceStore(this)
         adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, mutableListOf())
-        findViewById<ListView>(R.id.list).adapter = adapter
+        val list = findViewById<ListView>(R.id.list)
+        list.adapter = adapter
+        list.onItemClickListener = AdapterView.OnItemClickListener { _, _, position, _ ->
+            val row = rows.getOrNull(position) ?: return@OnItemClickListener
+            startActivity(Intent(this, DeviceDetailActivity::class.java).apply {
+                putExtra("key", row.key)
+                putExtra("ip", row.ip)
+                putExtra("name", row.name)
+                putExtra("mac", row.mac)
+                putExtra("vendor", row.vendor)
+            })
+        }
         findViewById<Button>(R.id.startScan).setOnClickListener { startScan(it as Button) }
     }
 
@@ -125,6 +143,7 @@ class DeviceScanActivity : Activity() {
         }
         button.isEnabled = false
         adapter.clear()
+        rows.clear()
         progress.text = "Mencari nama perangkat (mDNS)..."
 
         val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
@@ -138,6 +157,7 @@ class DeviceScanActivity : Activity() {
 
     private fun runPingSweep(base: String, mdnsNames: Map<String, String>, button: Button, progress: TextView) {
         val done = AtomicInteger(0)
+        val seenKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
         progress.text = "Memindai 0/254..."
         val executor = Executors.newFixedThreadPool(48)
         pool = executor
@@ -150,7 +170,14 @@ class DeviceScanActivity : Activity() {
                         InetAddress.getByName(ip).canonicalHostName.takeIf { it != ip }
                     } catch (e: Exception) { null }) ?: "(nama tidak diketahui)"
                     val mac = macFor(ip) ?: "-"
-                    handler.post { adapter.add("$ip — $name\nMAC: $mac") }
+                    val vendor = VendorLookup.vendorFor(mac)
+                    val key = store.keyFor(ip, mac)
+                    seenKeys.add(key)
+                    store.recordSeen(key, ip, System.currentTimeMillis())
+                    handler.post {
+                        rows.add(Row(key, ip, name, mac, vendor))
+                        adapter.add("$ip — $name\n$vendor · MAC: $mac")
+                    }
                 }
                 val n = done.incrementAndGet()
                 handler.post { progress.text = "Memindai $n/254..." }
@@ -159,9 +186,10 @@ class DeviceScanActivity : Activity() {
         executor.shutdown()
         Thread {
             executor.awaitTermination(60, TimeUnit.SECONDS)
+            store.recordMissing(seenKeys, System.currentTimeMillis())
             handler.post {
                 button.isEnabled = true
-                progress.text = "Selesai. Ditemukan ${adapter.count} perangkat aktif."
+                progress.text = "Selesai. Ditemukan ${adapter.count} perangkat aktif. Ketuk salah satu untuk detail riwayatnya."
             }
         }.start()
     }
