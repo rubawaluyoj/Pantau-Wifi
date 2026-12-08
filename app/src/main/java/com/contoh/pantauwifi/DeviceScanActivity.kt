@@ -222,13 +222,13 @@ class DeviceScanActivity : Activity() {
                 val ip = "$base.$host"
                 val found = try { isUp(ip) } catch (e: Exception) { false }
                 if (found) {
+                    val mac = macFor(ip) ?: "-"
+                    val vendor = VendorLookup.vendorFor(mac)
                     val name = mdnsNames[ip]
                         ?: (try { InetAddress.getByName(ip).canonicalHostName.takeIf { it != ip } } catch (e: Exception) { null })
                         ?: nbnsName(ip)
                         ?: httpTitle(ip)
-                        ?: "(nama tidak diketahui)"
-                    val mac = macFor(ip) ?: "-"
-                    val vendor = VendorLookup.vendorFor(mac)
+                        ?: (if (vendor != "Tidak diketahui" && vendor != "-") "Perangkat $vendor" else "Perangkat tidak dikenal")
                     val key = store.keyFor(ip, mac)
                     seenKeys.add(key)
                     store.recordSeen(key, ip, System.currentTimeMillis())
