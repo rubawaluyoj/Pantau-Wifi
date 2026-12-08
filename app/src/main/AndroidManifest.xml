@@ -9,6 +9,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
         android:label="Pantau WiFi"
         android:theme="@android:style/Theme.Material.Light.DarkActionBar">
@@ -19,6 +22,12 @@
             </intent-filter>
         </activity>
         <activity android:name=".DeviceScanActivity" android:exported="false" />
+        <activity android:name=".DeviceDetailActivity" android:exported="false" />
+        <service android:name=".SpeedService" android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Menampilkan kecepatan jaringan di status bar" />
+        </service>
         <service android:name=".SpeedService" android:exported="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
