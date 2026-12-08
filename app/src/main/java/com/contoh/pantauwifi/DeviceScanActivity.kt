@@ -17,6 +17,8 @@ import android.widget.Button
 import android.widget.ListView
 import android.widget.TextView
 import java.io.File
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -88,6 +90,60 @@ class DeviceScanActivity : Activity() {
         File("/proc/net/arp").readLines().drop(1).firstOrNull { it.startsWith("$ip ") }
             ?.split(Regex("\\s+"))?.getOrNull(3)
             ?.takeIf { it != "00:00:00:00:00:00" }
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Mencoba NetBIOS Name Service (port 137 UDP) - biasanya hanya dijawab laptop/PC Windows. */
+    private fun nbnsName(ip: String): String? = try {
+        DatagramSocket().use { socket ->
+            socket.soTimeout = 300
+            val query = byteArrayOf(
+                0x82.toByte(), 0x94.toByte(), 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x20,
+                0x43, 0x4B, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
+                0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
+                0x00,
+                0x00, 0x21,
+                0x00, 0x01
+            )
+            val addr = InetAddress.getByName(ip)
+            socket.send(DatagramPacket(query, query.size, addr, 137))
+            val buf = ByteArray(512)
+            socket.receive(DatagramPacket(buf, buf.size))
+            parseNbns(buf)
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun parseNbns(buf: ByteArray): String? {
+        if (buf.size < 58) return null
+        val numNames = buf[56].toInt() and 0xFF
+        var offset = 57
+        var result: String? = null
+        for (i in 0 until numNames) {
+            if (offset + 18 > buf.size) break
+            val name = String(buf, offset, 15, Charsets.US_ASCII).trim(' ', '\u0000')
+            val suffix = buf[offset + 15].toInt() and 0xFF
+            if (name.isNotBlank()) {
+                if (result == null || suffix == 0x00) result = name
+            }
+            offset += 18
+        }
+        return result
+    }
+
+    /** Mengambil judul halaman web perangkat jika ia punya server web sendiri (router/printer/smart TV). */
+    private fun httpTitle(ip: String): String? = try {
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress(ip, 80), 250)
+            socket.soTimeout = 300
+            socket.getOutputStream().write("GET / HTTP/1.0\r\nHost: $ip\r\n\r\n".toByteArray())
+            val resp = socket.getInputStream().bufferedReader().readText()
+            Regex("<title>(.*?)</title>", RegexOption.IGNORE_CASE)
+                .find(resp)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() }
+        }
     } catch (e: Exception) {
         null
     }
@@ -166,9 +222,11 @@ class DeviceScanActivity : Activity() {
                 val ip = "$base.$host"
                 val found = try { isUp(ip) } catch (e: Exception) { false }
                 if (found) {
-                    val name = mdnsNames[ip] ?: (try {
-                        InetAddress.getByName(ip).canonicalHostName.takeIf { it != ip }
-                    } catch (e: Exception) { null }) ?: "(nama tidak diketahui)"
+                    val name = mdnsNames[ip]
+                        ?: (try { InetAddress.getByName(ip).canonicalHostName.takeIf { it != ip } } catch (e: Exception) { null })
+                        ?: nbnsName(ip)
+                        ?: httpTitle(ip)
+                        ?: "(nama tidak diketahui)"
                     val mac = macFor(ip) ?: "-"
                     val vendor = VendorLookup.vendorFor(mac)
                     val key = store.keyFor(ip, mac)
