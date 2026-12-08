@@ -4,7 +4,9 @@ import android.app.Activity
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.os.Build
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -17,18 +19,27 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Memindai perangkat yang aktif di jaringan WiFi yang SEDANG DIPAKAI HP INI.
- * Tidak bisa dan tidak dimaksudkan untuk melihat perangkat di jaringan lain atau lokasi perangkat.
+ * Memindai perangkat yang aktif di jaringan WiFi yang SEDANG DIPAKAI HP INI,
+ * dan mencoba melengkapi namanya lewat mDNS (iPhone/printer/Chromecast biasanya
+ * menyiarkan nama lewat ini; banyak HP Android tidak, jadi sebagian nama
+ * wajar tidak ditemukan). Tidak bisa melihat perangkat di jaringan lain atau lokasinya.
  */
 class DeviceScanActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var adapter: ArrayAdapter<String>
     private var pool: ExecutorService? = null
+
+    private val mdnsTypes = listOf(
+        "_device-info._tcp.", "_airplay._tcp.", "_googlecast._tcp.",
+        "_raop._tcp.", "_http._tcp.", "_ipp._tcp.", "_workstation._tcp."
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,6 +85,37 @@ class DeviceScanActivity : Activity() {
         return false
     }
 
+    /** Menyiarkan browse mDNS selama durationMs, lalu mengembalikan peta IP -> nama yang ditemukan. */
+    private fun scanMdns(durationMs: Long, callback: (Map<String, String>) -> Unit) {
+        val nsd = getSystemService(Context.NSD_SERVICE) as NsdManager
+        val found = ConcurrentHashMap<String, String>()
+        val listeners = mdnsTypes.map { type ->
+            val listener = object : NsdManager.DiscoveryListener {
+                override fun onDiscoveryStarted(serviceType: String?) {}
+                override fun onServiceFound(service: NsdServiceInfo) {
+                    try {
+                        nsd.resolveService(service, object : NsdManager.ResolveListener {
+                            override fun onResolveFailed(si: NsdServiceInfo?, errorCode: Int) {}
+                            override fun onServiceResolved(si: NsdServiceInfo) {
+                                si.host?.hostAddress?.let { found[it] = si.serviceName }
+                            }
+                        })
+                    } catch (e: Exception) { /* abaikan, lanjut ke layanan berikutnya */ }
+                }
+                override fun onServiceLost(service: NsdServiceInfo?) {}
+                override fun onDiscoveryStopped(serviceType: String?) {}
+                override fun onStartDiscoveryFailed(serviceType: String?, errorCode: Int) {}
+                override fun onStopDiscoveryFailed(serviceType: String?, errorCode: Int) {}
+            }
+            try { nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, listener) } catch (e: Exception) {}
+            listener
+        }
+        handler.postDelayed({
+            listeners.forEach { try { nsd.stopServiceDiscovery(it) } catch (e: Exception) {} }
+            handler.postDelayed({ callback(found) }, 400)
+        }, durationMs)
+    }
+
     private fun startScan(button: Button) {
         val base = localBaseIp()
         val progress = findViewById<TextView>(R.id.progress)
@@ -83,6 +125,18 @@ class DeviceScanActivity : Activity() {
         }
         button.isEnabled = false
         adapter.clear()
+        progress.text = "Mencari nama perangkat (mDNS)..."
+
+        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        val lock = wifi.createMulticastLock("pantauwifi-mdns").apply { setReferenceCounted(true); acquire() }
+
+        scanMdns(3000) { mdnsNames ->
+            try { lock.release() } catch (e: Exception) {}
+            runPingSweep(base, mdnsNames, button, progress)
+        }
+    }
+
+    private fun runPingSweep(base: String, mdnsNames: Map<String, String>, button: Button, progress: TextView) {
         val done = AtomicInteger(0)
         progress.text = "Memindai 0/254..."
         val executor = Executors.newFixedThreadPool(48)
@@ -92,9 +146,9 @@ class DeviceScanActivity : Activity() {
                 val ip = "$base.$host"
                 val found = try { isUp(ip) } catch (e: Exception) { false }
                 if (found) {
-                    val name = try {
+                    val name = mdnsNames[ip] ?: (try {
                         InetAddress.getByName(ip).canonicalHostName.takeIf { it != ip }
-                    } catch (e: Exception) { null } ?: "(nama tidak diketahui)"
+                    } catch (e: Exception) { null }) ?: "(nama tidak diketahui)"
                     val mac = macFor(ip) ?: "-"
                     handler.post { adapter.add("$ip — $name\nMAC: $mac") }
                 }
@@ -103,12 +157,8 @@ class DeviceScanActivity : Activity() {
             }
         }
         executor.shutdown()
-        thread_wait(executor, button, progress)
-    }
-
-    private fun thread_wait(executor: ExecutorService, button: Button, progress: TextView) {
         Thread {
-            executor.awaitTermination(60, java.util.concurrent.TimeUnit.SECONDS)
+            executor.awaitTermination(60, TimeUnit.SECONDS)
             handler.post {
                 button.isEnabled = true
                 progress.text = "Selesai. Ditemukan ${adapter.count} perangkat aktif."
